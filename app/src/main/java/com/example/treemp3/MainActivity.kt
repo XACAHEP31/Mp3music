@@ -252,4 +252,257 @@ fun PlayerApp() {
                         controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
                     },
                     onCycleRepeat = {
-                        controller?.let {
+                        controller?.let {                            it.repeatMode = when (it.repeatMode) {
+                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
+                        }
+                    },
+                    onCycleSpeed = {
+                        val next = when (speed) {
+                            1.0f -> 1.25f
+                            1.25f -> 1.5f
+                            1.5f -> 2.0f
+                            else -> 1.0f
+                        }
+                        speed = next
+                        controller?.setPlaybackSpeed(next)
+                    }
+                )
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = !showAllTracksTab,
+                        onClick = { showAllTracksTab = false },
+                        icon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                        label = { Text("Группы") }
+                    )
+                    NavigationBarItem(
+                        selected = showAllTracksTab,
+                        onClick = { showAllTracksTab = true },
+                        icon = { Icon(Icons.Default.MusicNote, contentDescription = null) },
+                        label = { Text("Все MP3") }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Поиск по названию или исполнителю") },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+            if (!showAllTracksTab && groupStack.isNotEmpty()) {
+                Text(
+                    text = groupStack.joinToString(" / ") { it.name },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                if (!showAllTracksTab) {
+                    items(subGroups, key = { "g_${it.id}" }) { group ->
+                        ListItem(
+                            headlineContent = { Text(group.name) },
+                            supportingContent = { Text("Группа / подгруппа") },
+                            leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
+                            trailingContent = {
+                                IconButton(onClick = { scope.launch { dao.deleteGroup(group.id) } }) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить")
+                                }
+                            },
+                            modifier = Modifier.clickable { groupStack = groupStack + group }
+                        )
+                    }
+                }
+                items(displayedTracks.indices.toList(), key = { "t_${displayedTracks[it].id}" }) { idx ->
+                    val track = displayedTracks[idx]
+                    ListItem(
+                        headlineContent = {
+                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        },
+                        supportingContent = {
+                            Text(
+                                "${track.artist} • ${formatTime(track.durationMs)}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingContent = { Icon(Icons.Default.AudioFile, contentDescription = null) },
+                        trailingContent = {
+                            if (!showAllTracksTab && currentGroup != null) {
+                                IconButton(onClick = {
+                                    scope.launch { dao.removeTrackFromGroup(currentGroup.id, track.id) }
+                                }) {
+                                    Icon(Icons.Default.RemoveCircleOutline, contentDescription = "Убрать")
+                                }
+                            }
+                        },
+                        modifier = Modifier.clickable { playQueue(displayedTracks, idx) }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showNewGroupDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewGroupDialog = false },
+            title = {
+                Text(if (currentGroup == null) "Новая группа" else "Подгруппа в «${currentGroup.name}»")
+            },
+            text = {
+                OutlinedTextField(
+                    value = newGroupName,
+                    onValueChange = { newGroupName = it },
+                    placeholder = { Text("Название") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val trimmed = newGroupName.trim()
+                    if (trimmed.isNotEmpty()) {
+                        scope.launch {
+                            dao.insertGroup(TrackGroup(name = trimmed, parentId = currentGroup?.id))
+                        }
+                    }
+                    newGroupName = ""
+                    showNewGroupDialog = false
+                }) { Text("Создать") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewGroupDialog = false }) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (showAddTrackDialog && currentGroup != null) {
+        val existing = currentGroupTrackIds.toSet()
+        AlertDialog(
+            onDismissRequest = { showAddTrackDialog = false },
+            title = { Text("Добавить MP3 в «${currentGroup.name}»") },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(allTracks, key = { it.id }) { track ->
+                        val added = track.id in existing
+                        ListItem(
+                            headlineContent = {
+                                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            supportingContent = { Text(track.artist, maxLines = 1) },
+                            trailingContent = {
+                                Icon(
+                                    if (added) Icons.Default.Check else Icons.Default.Add,
+                                    contentDescription = null
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                scope.launch {
+                                    if (added) dao.removeTrackFromGroup(currentGroup.id, track.id)
+                                    else dao.addTrackToGroup(GroupTrackCrossRef(currentGroup.id, track.id))
+                                }
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddTrackDialog = false }) { Text("Готово") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PlayerBar(
+    title: String,
+    artist: String,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    speed: Float,
+    onSeek: (Long) -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onCycleSpeed: () -> Unit
+) {
+    Surface(tonalElevation = 4.dp) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            if (artist.isNotEmpty()) {
+                Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+            val safeDuration = durationMs.coerceAtLeast(1L).toFloat()
+            Slider(
+                value = positionMs.coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(),
+                onValueChange = { onSeek(it.toLong()) },
+                valueRange = 0f..safeDuration,
+                modifier = Modifier.height(22.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(formatTime(positionMs), style = MaterialTheme.typography.labelSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onToggleShuffle) {
+                        Icon(
+                            Icons.Default.Shuffle,
+                            contentDescription = "Перемешать",
+                            tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                        )
+                    }
+                    IconButton(onClick = onPrev) {
+                        Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий")
+                    }
+                    FilledIconButton(onClick = onTogglePlay) {
+                        Icon(                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = "Старт/Пауза"
+                        )
+                    }
+                    IconButton(onClick = onNext) {
+                        Icon(Icons.Default.SkipNext, contentDescription = "Следующий")
+                    }
+                    IconButton(onClick = onCycleRepeat) {
+                        Icon(
+                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                            contentDescription = "Повтор",
+                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                        )
+                    }
+                    TextButton(onClick = onCycleSpeed, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text("${speed}x", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Text(formatTime(durationMs), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "%d:%02d".format(min, sec)
+}
+
+
