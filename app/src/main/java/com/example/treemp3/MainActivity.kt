@@ -252,4 +252,25 @@ fun PlayerApp() {
                     onToggleShuffle = {
                         controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
                     },
-                    onCycleRepeat = {
+                                        onCycleRepeat = {
+                        controller?.let {
+                            it.repeatMode = when (it.repeatMode) {
+                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
+                        }
+                    },
+                    onCycleSpeed = {
+                        val next = when (speed) {
+                            1.0f -> 1.25f
+                            1.25f -> 1.5f
+                            1.5f -> 2.0f
+                            else -> 1.0f
+                        }
+                        speed = next
+                        controller?.setPlaybackSpeed(next)
+                    }
+                )
+                NavigationBar {
+
